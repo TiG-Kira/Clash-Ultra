@@ -81,7 +81,7 @@ object ServiceProvider {
 
         serviceConnection = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName, binder: IBinder) {
-                currentBinder?.unlinkToDeath(deathRecipient, 0)
+                runCatching { currentBinder?.unlinkToDeath(deathRecipient, 0) }
                 currentBinder = binder
                 runCatching { binder.linkToDeath(deathRecipient, 0) }
                 reconnectAttempts = 0
@@ -128,7 +128,7 @@ object ServiceProvider {
     }
 
     private fun handleDisconnected(message: String) {
-        currentBinder?.unlinkToDeath(deathRecipient, 0)
+        runCatching { currentBinder?.unlinkToDeath(deathRecipient, 0) }
         currentBinder = null
         service = null
         isConnected = false
@@ -154,7 +154,7 @@ object ServiceProvider {
             runCatching { boundContext?.unbindService(it) }
             serviceConnection = null
         }
-        currentBinder?.unlinkToDeath(deathRecipient, 0)
+        runCatching { currentBinder?.unlinkToDeath(deathRecipient, 0) }
         currentBinder = null
         service = null
         isConnected = false

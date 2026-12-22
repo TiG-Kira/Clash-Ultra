@@ -12,7 +12,8 @@
 - **自定义 Hosts**：逐行校验标准 hosts 语法（IP + 一个或多个域名、IPv6、通配符域名、注释），保存后立即重载当前核心配置生效。
 - **VPN 与访问控制**：VPN / 仅代理双模式、IPv6、绕过私有网络、全局/白名单/黑名单应用访问控制。
 - **系统集成**：启动时自动连接（可选）、快捷设置磁贴、前台通知、开机自启（可选）、VPN 权限申请流程。
-- **外观**：Miuix **0.9.5-rc06** 与 `miuix-glass`：所有页面使用 `GlassTopAppBar`、顶部栏 `GlassIconButton`、悬浮 `GlassNavigationBar`，主操作使用基于 `glassPanel` 的悬浮玻璃按钮。所有页面共享取景层并按滚动内容渐隐顶栏；主操作按钮与底部导航栏左右边缘对齐。全应用不再使用 Material3 图标或控件：顶栏、底栏与列表图标统一为 Miuix variable symbols；设置项使用 `ArrowPreference` / `SwitchPreference`，单选与复选列表使用 `RadioButtonPreference` / `CheckboxPreference`，文本输入、进度指示、下拉菜单与页面文本均使用 Miuix 组件。支持跟随系统/浅色/深色主题，以及跟随系统/简体中文/English 语言切换。
+- **外观**：Miuix **0.9.5-rc06** 与 `miuix-glass`：所有页面使用 `GlassTopAppBar`、顶部栏 `GlassIconButton`、悬浮 `GlassNavigationBar`，主操作使用基于 `glassPanel` 的悬浮玻璃按钮。所有页面共享取景层，顶栏展开时保持透明，随折叠进度同步渐隐并启用 Glass 渐进模糊（progressiveBlur），折叠后才显现模糊带；主操作按钮与底部导航栏左右边缘对齐。全应用不再使用 Material3 图标或控件：顶栏、底栏与列表图标统一为 Miuix variable symbols；设置项使用 `ArrowPreference` / `SwitchPreference`，单选与复选列表使用 `RadioButtonPreference` / `CheckboxPreference`，文本输入、进度指示、下拉菜单与页面文本均使用 Miuix 组件。支持跟随系统/浅色/深色主题，以及跟随系统/简体中文/English 语言切换。
+- **核心稳定性**：Go/CGO 边界异常隔离并写入 `crash.log`；核心看门狗、JVM 崩溃日志、崩溃后自动恢复核心与 VPN、前台服务 `START_STICKY` 运行意图恢复，以及 UI 的 Binder 死亡重连。
 
 > 关闭 VPN 会真正停止核心并释放监听；更换 IPv6、私有网络或访问控制设置后，将在下次建立 VPN 时生效。
 

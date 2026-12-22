@@ -291,7 +291,7 @@ func quickSetup(callback unsafe.Pointer, initParamsChar, setupParamsChar unsafe.
 		log.Infoln("[APP] quickSetup: setup result message=%s", message)
 		if message == "" {
 			log.Infoln("[APP] quickSetup: setup success, calling handleStartListener")
-			guardCall("quickSetup.listener", handleStartListener)
+			guardCall("quickSetup.listener", func() { handleStartListener() })
 		} else {
 			log.Errorln("[APP] quickSetup: setup failed: %s", message)
 		}

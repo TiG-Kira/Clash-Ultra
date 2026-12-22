@@ -271,8 +271,14 @@ func updateConfig(params *UpdateParams) {
 	updateListeners()
 }
 
-func applyConfig(params *SetupParams) error {
-	defer recoverPanic("applyConfig")
+func applyConfig(params *SetupParams) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			reportPanic("applyConfig", r)
+			// Never let a recovered panic look like a successful config load.
+			err = fmt.Errorf("internal panic during config setup: %v", r)
+		}
+	}()
 	runtime.GC()
 	runLock.Lock()
 	defer runLock.Unlock()

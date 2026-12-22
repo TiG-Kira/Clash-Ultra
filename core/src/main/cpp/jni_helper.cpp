@@ -100,7 +100,7 @@ void jni_attach_thread(scoped_jni *jni) {
         jni->require_release = 0;
         return;
     }
-    if (vm->AttachCurrentThread(reinterpret_cast<void **>(&jni->env), nullptr) != JNI_OK) {
+    if (vm->AttachCurrentThread(&jni->env, nullptr) != JNI_OK) {
         jni->env = nullptr;
         return;
     }

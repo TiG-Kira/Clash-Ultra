@@ -81,6 +81,10 @@ fun GlassPage(
                 subtitle = subtitle,
                 backdrop = backdrop,
                 scrollBehavior = scrollBehavior,
+                // Driven by collapsedFraction: blur and fade are both inactive
+                // while the large title is fully expanded and appear together
+                // as the bar collapses.
+                progressiveBlur = true,
                 navigationIcon = navigationIcon,
                 actions = actions,
                 bottomContent = bottomContent,
