@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -250,15 +251,32 @@ fun StatusCard(
     downloadTotal: Long,
     uploadTotal: Long,
 ) {
+    val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
+    val containerColor = when {
+        isRunning && isDark -> Color(0xFF173D2A)
+        isRunning -> Color(0xFFDFFAE4)
+        isDark -> Color(0xFF4A1F22)
+        else -> Color(0xFFFFE0E0)
+    }
+    val cardColors = if (isDark) {
+        CardDefaults.defaultColors(
+            color = containerColor,
+            contentColor = MiuixTheme.colorScheme.onSurface,
+        )
+    } else {
+        CardDefaults.defaultColors(color = containerColor)
+    }
+    val statusIconTint = if (isDark) {
+        if (isRunning) Color(0xFF5EDB86) else Color(0xFFFF8A80)
+    } else {
+        if (isRunning) Color(0xFF36D167) else Color(0xFFE53935)
+    }
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .fillMaxHeight(),
-        colors = if (isRunning) {
-            CardDefaults.defaultColors(color = Color(0xFFDFFAE4))
-        } else {
-            CardDefaults.defaultColors(color = Color(0xFFFFE0E0))
-        },
+        colors = cardColors,
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             if (isRunning) {
@@ -271,7 +289,7 @@ fun StatusCard(
                     MiuixIcon(
                         imageVector = Icons.Rounded.CheckCircleOutline,
                         modifier = Modifier.size(170.dp),
-                        tint = Color(0xFF36D167),
+                        tint = statusIconTint,
                         contentDescription = null,
                     )
                 }
@@ -285,7 +303,7 @@ fun StatusCard(
                     MiuixIcon(
                         imageVector = Icons.Rounded.ErrorOutline,
                         modifier = Modifier.size(170.dp),
-                        tint = Color(0xFFE53935),
+                        tint = statusIconTint,
                         contentDescription = null,
                     )
                 }
