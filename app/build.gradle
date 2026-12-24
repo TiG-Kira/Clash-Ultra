@@ -21,8 +21,8 @@ android {
         applicationId "com.kira.clash"
         minSdk 24
         targetSdk 36
-        versionCode 10017
-        versionName "1.4.0"
+        versionCode 10018
+        versionName "1.4.1"
     }
 
     signingConfigs {

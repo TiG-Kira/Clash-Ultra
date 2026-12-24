@@ -208,18 +208,12 @@ fun DashboardScreen(
                         proxyGroup = viewModel.modeProxyGroup,
                         proxyName = viewModel.modeProxyName,
                         proxyOptions = viewModel.modeProxyOptions,
+                        profileName = viewModel.activeProfileName,
                         onModeChange = viewModel::setMode,
                         onPickProxy = { showProxyPicker = true },
+                        onProfileClick = onProfileClick,
                     )
                 }
-            }
-
-            item {
-                ProfileSummaryCard(
-                    profileName = viewModel.activeProfileName,
-                    proxyName = if (viewModel.currentMode == "Direct") "" else viewModel.modeProxyName,
-                    onClick = onProfileClick,
-                )
             }
 
             item {
@@ -461,8 +455,10 @@ private fun ModeCard(
     proxyGroup: String,
     proxyName: String,
     proxyOptions: List<String>,
+    profileName: String,
     onModeChange: (String) -> Unit,
     onPickProxy: () -> Unit,
+    onProfileClick: () -> Unit,
 ) {
     val modes = listOf("Rule", "Global", "Direct")
     val tabs = listOf(
@@ -479,19 +475,24 @@ private fun ModeCard(
         )
         Spacer(modifier = Modifier.height(10.dp))
         Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-            ) {
-                if (mode == "Direct") {
-                    MiuixText(
-                        text = stringResource(R.string.mode_proxy_direct_hint),
-                        fontSize = 13.sp,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        modifier = Modifier.padding(vertical = 10.dp),
-                    )
-                } else {
+            ArrowPreference(
+                title = profileName.ifBlank { stringResource(R.string.clash_profiles_summary_unselected) },
+                summary = stringResource(R.string.active_configuration),
+                onClick = onProfileClick,
+            )
+            if (mode == "Direct") {
+                MiuixText(
+                    text = stringResource(R.string.mode_proxy_direct_hint),
+                    fontSize = 13.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                ) {
                     InfoLine(
                         label = stringResource(R.string.mode_proxy_group),
                         value = proxyGroup.ifBlank { "---" },
@@ -505,24 +506,6 @@ private fun ModeCard(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun ProfileSummaryCard(
-    profileName: String,
-    proxyName: String,
-    onClick: () -> Unit,
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        val activeLabel = stringResource(R.string.active_configuration)
-        ArrowPreference(
-            title = profileName.ifBlank { stringResource(R.string.clash_profiles_summary_unselected) },
-            summary = if (proxyName.isNotBlank()) "$activeLabel · $proxyName" else activeLabel,
-            onClick = onClick,
-        )
     }
 }
 
