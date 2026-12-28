@@ -26,12 +26,14 @@ import (
 	"runtime"
 	"runtime/debug"
 	"strconv"
+	"sync"
 	"time"
 )
 
 var (
 	isInit            = false
 	externalProviders = map[string]cp.Provider{}
+	logSubscriberMu   sync.Mutex
 	logSubscriber     observable.Subscription[log.Event]
 )
 
@@ -293,18 +295,28 @@ func handleChangeProxy(data string, fn func(string string)) {
 			fn(err.Error())
 			return
 		}
+		if params.GroupName == nil || params.ProxyName == nil {
+			logError("handleChangeProxy: missing group-name or proxy-name")
+			fn("Invalid parameters")
+			return
+		}
 		groupName := *params.GroupName
 		proxyName := *params.ProxyName
 		log.Infoln("[APP] handleChangeProxy: group=%s, proxy=%s", groupName, proxyName)
 
 		proxies := tunnel.AllProxies()
 		group, ok := proxies[groupName]
-		if !ok {
+		if !ok || group == nil {
 			log.Errorln("[APP] handleChangeProxy: group not found: %s", groupName)
 			fn("Not found group")
 			return
 		}
-		adapterProxy := group.(*adapter.Proxy)
+		adapterProxy, ok := group.(*adapter.Proxy)
+		if !ok || adapterProxy == nil {
+			log.Errorln("[APP] handleChangeProxy: group is not an adapter proxy: %s", groupName)
+			fn("Group is not selectable")
+			return
+		}
 		selector, ok := adapterProxy.ProxyAdapter.(outboundgroup.SelectAble)
 		if !ok {
 			log.Errorln("[APP] handleChangeProxy: group is not selectable: %s", groupName)
@@ -663,15 +675,21 @@ func handleSuspend(suspended bool) bool {
 }
 
 func handleStartLog() {
-	if logSubscriber != nil {
-		log.UnSubscribe(logSubscriber)
-		logSubscriber = nil
+	sub := log.Subscribe()
+	logSubscriberMu.Lock()
+	old := logSubscriber
+	logSubscriber = sub
+	logSubscriberMu.Unlock()
+	if old != nil {
+		log.UnSubscribe(old)
 	}
-	logSubscriber = log.Subscribe()
 	safeGo("logSubscriber", func() {
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
-		for logData := range logSubscriber {
+		// Range over the captured subscription: reading the package global here
+		// can observe nil (blocks forever holding a locked OS thread) or a newer
+		// subscriber (two goroutines stealing each other's log events).
+		for logData := range sub {
 			if logData.LogLevel < log.Level() {
 				continue
 			}
@@ -685,9 +703,12 @@ func handleStartLog() {
 }
 
 func handleStopLog() {
-	if logSubscriber != nil {
-		log.UnSubscribe(logSubscriber)
-		logSubscriber = nil
+	logSubscriberMu.Lock()
+	sub := logSubscriber
+	logSubscriber = nil
+	logSubscriberMu.Unlock()
+	if sub != nil {
+		log.UnSubscribe(sub)
 	}
 }
 

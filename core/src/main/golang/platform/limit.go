@@ -8,12 +8,14 @@ var nullFd int
 var maxFdCount int
 
 func init() {
+	// A panic inside package init aborts the whole Go runtime before any crash
+	// log or recovery path can run, so keep the fd probe strictly best-effort.
 	fd, err := syscall.Open("/dev/null", syscall.O_WRONLY, 0644)
 	if err != nil {
-		panic(err.Error())
+		nullFd = -1
+	} else {
+		nullFd = fd
 	}
-
-	nullFd = fd
 
 	var limit syscall.Rlimit
 
@@ -27,6 +29,10 @@ func init() {
 }
 
 func ShouldBlockConnection() bool {
+	if nullFd < 0 {
+		return false
+	}
+
 	fd, err := syscall.Dup(nullFd)
 	if err != nil {
 		return true

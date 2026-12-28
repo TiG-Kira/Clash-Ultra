@@ -63,6 +63,7 @@ func (s *packetSender) RestoreReadFrom(addr netip.Addr) netip.Addr {
 }
 
 func (s *packetSender) processPacket(pc C.PacketConn, packet C.PacketAdapter) {
+	defer recoverTunnelPanic("packetSender.processPacket")
 	defer packet.Drop()
 	metadata := packet.Metadata()
 
@@ -107,12 +108,22 @@ func (s *packetSender) Process(pc C.PacketConn, proxy C.WriteBackProxy) {
 		case <-s.ctx.Done():
 			return // sender closed
 		case packet := <-s.ch:
-			if proxy != nil {
-				proxy.UpdateWriteBack(packet)
-			}
-			s.processPacket(pc, packet)
+			s.processPacketSafe(pc, proxy, packet)
 		}
 	}
+}
+
+func (s *packetSender) processPacketSafe(pc C.PacketConn, proxy C.WriteBackProxy, packet C.PacketAdapter) {
+	defer func() {
+		if r := recover(); r != nil {
+			reportTunnelPanicValue("packetSender.Process", r)
+			packet.Drop()
+		}
+	}()
+	if proxy != nil {
+		proxy.UpdateWriteBack(packet)
+	}
+	s.processPacket(pc, packet)
 }
 
 func (s *packetSender) dropAll() {
@@ -166,6 +177,7 @@ func handleUDPToRemote(packet C.UDPPacket, pc C.PacketConn, addr *net.UDPAddr) e
 }
 
 func handleUDPToLocal(writeBack C.WriteBack, pc C.PacketConn, sender C.PacketSender, key string, oAddrPort netip.AddrPort) {
+	defer recoverTunnelPanic("handleUDPToLocal")
 	defer func() {
 		sender.Close()
 		_ = pc.Close()

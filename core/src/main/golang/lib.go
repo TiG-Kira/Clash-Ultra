@@ -8,7 +8,6 @@ package main
 import "C"
 
 import (
-	"context"
 	"core/platform"
 	t "core/tun"
 	"encoding/json"
@@ -19,102 +18,101 @@ import (
 	"github.com/metacubex/mihomo/dns"
 	"github.com/metacubex/mihomo/listener/sing_tun"
 	"github.com/metacubex/mihomo/log"
-	"golang.org/x/sync/semaphore"
 	"net"
 	"strings"
 	"sync"
 	"syscall"
-	"time"
 	"unsafe"
 )
 
 var eventListener unsafe.Pointer
 
 type TunHandler struct {
+	mu       sync.RWMutex
+	closed   bool
 	listener *sing_tun.Listener
 	callback unsafe.Pointer
-
-	limit *semaphore.Weighted
 }
 
-const tunHookAcquireTimeout = 3 * time.Second
-
 func (th *TunHandler) start(fd int, stack, address, dns string) {
-	defer recoverPanic("TunHandler.start")
 	runLock.Lock()
 	defer runLock.Unlock()
+	defer func() {
+		if r := recover(); r != nil {
+			reportPanic("TunHandler.start", r)
+			th.clear()
+		}
+	}()
 	log.Infoln("[TUN] TunHandler.start: fd=%d, stack=%s, address=%s, dns=%s", fd, stack, address, dns)
-	ctx, cancel := context.WithTimeout(context.Background(), tunHookAcquireTimeout)
-	defer cancel()
-	if err := th.limit.Acquire(ctx, 4); err != nil {
-		log.Errorln("[TUN] TunHandler.start: acquire hook slot failed: %v", err)
-		return
-	}
-	defer th.limit.Release(4)
 	log.Infoln("[TUN] TunHandler.start: calling initHook")
 	th.initHook()
 	log.Infoln("[TUN] TunHandler.start: calling sing_tun.Start")
 	tunListener := t.Start(fd, stack, address, dns)
-	if tunListener != nil {
-		log.Infoln("[TUN] TUN address: %v", tunListener.Address())
-		th.listener = tunListener
-		log.Infoln("[TUN] TunHandler.start: TUN started successfully")
+	if tunListener == nil {
+		log.Errorln("[TUN] TunHandler.start: tunListener is nil, TUN start failed")
+		th.clear()
 		return
 	}
-	log.Errorln("[TUN] TunHandler.start: tunListener is nil, TUN start failed")
-	th.clear()
+	th.mu.Lock()
+	if th.closed {
+		th.mu.Unlock()
+		_ = tunListener.Close()
+		log.Warnln("[TUN] TunHandler.start: handler closed while starting")
+		return
+	}
+	th.listener = tunListener
+	th.mu.Unlock()
+	log.Infoln("[TUN] TunHandler.start: TUN address: %v", tunListener.Address())
+	log.Infoln("[TUN] TunHandler.start: TUN started successfully")
 }
 
 func (th *TunHandler) close() {
 	defer recoverPanic("TunHandler.close")
-	ctx, cancel := context.WithTimeout(context.Background(), tunHookAcquireTimeout)
-	defer cancel()
-	if err := th.limit.Acquire(ctx, 4); err != nil {
-		log.Warnln("[TUN] TunHandler.close: acquire hook slot failed: %v", err)
-		return
-	}
-	defer th.limit.Release(4)
 	th.clear()
 }
 
 func (th *TunHandler) clear() {
+	th.mu.Lock()
+	if th.closed {
+		th.mu.Unlock()
+		return
+	}
+	th.closed = true
 	th.removeHook()
-	if th.listener != nil {
-		_ = th.listener.Close()
-	}
-	if th.callback != nil {
-		releaseObject(th.callback)
-	}
-	th.callback = nil
+	listener := th.listener
+	callback := th.callback
 	th.listener = nil
+	th.callback = nil
+	th.mu.Unlock()
+
+	// Wait for in-flight protect/resolve calls (which hold RLock while inside
+	// JNI) before releasing the global reference they may still be using.
+	th.mu.Lock()
+	th.mu.Unlock()
+
+	if listener != nil {
+		_ = listener.Close()
+	}
+	if callback != nil {
+		releaseObject(callback)
+	}
 }
 
 func (th *TunHandler) handleProtect(fd int) {
 	defer recoverPanic("TunHandler.handleProtect")
-	ctx, cancel := context.WithTimeout(context.Background(), tunHookAcquireTimeout)
-	defer cancel()
-	if err := th.limit.Acquire(ctx, 1); err != nil {
+	th.mu.RLock()
+	defer th.mu.RUnlock()
+	if th.closed || th.listener == nil || th.callback == nil {
 		return
 	}
-	defer th.limit.Release(1)
-
-	if th.listener == nil {
-		return
-	}
-
 	protect(th.callback, fd)
 }
 
 func (th *TunHandler) handleResolveProcess(source, target net.Addr) string {
 	defer recoverPanic("TunHandler.handleResolveProcess")
-	ctx, cancel := context.WithTimeout(context.Background(), tunHookAcquireTimeout)
-	defer cancel()
-	if err := th.limit.Acquire(ctx, 1); err != nil {
-		return ""
-	}
-	defer th.limit.Release(1)
-
-	if th.listener == nil {
+	th.mu.RLock()
+	defer th.mu.RUnlock()
+	if th.closed || th.listener == nil || th.callback == nil {
 		return ""
 	}
 	var protocol int
@@ -132,17 +130,17 @@ func (th *TunHandler) handleResolveProcess(source, target net.Addr) string {
 }
 
 func (th *TunHandler) initHook() {
-	dialer.DefaultSocketHook = func(network, address string, conn syscall.RawConn) error {
+	dialer.SetDefaultSocketHook(func(network, address string, conn syscall.RawConn) error {
 		defer recoverPanic("DefaultSocketHook")
 		if platform.ShouldBlockConnection() {
 			return errBlocked
 		}
 		return conn.Control(func(fd uintptr) {
 			defer recoverPanic("DefaultSocketHook.control")
-			tunHandler.handleProtect(int(fd))
+			th.handleProtect(int(fd))
 		})
-	}
-	process.DefaultPackageNameResolver = func(metadata *constant.Metadata) (string, error) {
+	})
+	process.SetDefaultPackageNameResolver(func(metadata *constant.Metadata) (string, error) {
 		defer recoverPanic("DefaultPackageNameResolver")
 		if metadata == nil {
 			return "", process.ErrInvalidNetwork
@@ -151,13 +149,13 @@ func (th *TunHandler) initHook() {
 		if src == nil || dst == nil {
 			return "", process.ErrInvalidNetwork
 		}
-		return tunHandler.handleResolveProcess(src, dst), nil
-	}
+		return th.handleResolveProcess(src, dst), nil
+	})
 }
 
 func (th *TunHandler) removeHook() {
-	dialer.DefaultSocketHook = nil
-	process.DefaultPackageNameResolver = nil
+	dialer.SetDefaultSocketHook(nil)
+	process.SetDefaultPackageNameResolver(nil)
 }
 
 var (
@@ -171,6 +169,7 @@ func handleStopTun() {
 	defer tunLock.Unlock()
 	if tunHandler != nil {
 		tunHandler.close()
+		tunHandler = nil
 	}
 }
 
@@ -178,13 +177,17 @@ func handleStartTun(callback unsafe.Pointer, fd int, stack, address, dns string)
 	handleStopTun()
 	tunLock.Lock()
 	defer tunLock.Unlock()
-	if fd != 0 {
-		tunHandler = &TunHandler{
-			callback: callback,
-			limit:    semaphore.NewWeighted(4),
+	if fd == 0 {
+		if callback != nil {
+			releaseObject(callback)
 		}
-		tunHandler.start(fd, stack, address, dns)
+		return
 	}
+	th := &TunHandler{
+		callback: callback,
+	}
+	tunHandler = th
+	th.start(fd, stack, address, dns)
 }
 
 func handleUpdateDns(value string) {

@@ -3,6 +3,7 @@ package process
 import (
 	"errors"
 	"net/netip"
+	"sync/atomic"
 
 	C "github.com/metacubex/mihomo/constant"
 )
@@ -26,10 +27,25 @@ type PackageNameResolver func(metadata *C.Metadata) (string, error)
 
 // DefaultPackageNameResolver
 // never change type traits because it's used in CFMA
-var DefaultPackageNameResolver PackageNameResolver
+var defaultPackageNameResolver atomic.Pointer[PackageNameResolver]
+
+func SetDefaultPackageNameResolver(resolver PackageNameResolver) {
+	if resolver == nil {
+		defaultPackageNameResolver.Store(nil)
+		return
+	}
+	defaultPackageNameResolver.Store(&resolver)
+}
+
+func GetDefaultPackageNameResolver() PackageNameResolver {
+	if p := defaultPackageNameResolver.Load(); p != nil {
+		return *p
+	}
+	return nil
+}
 
 func FindPackageName(metadata *C.Metadata) (string, error) {
-	if resolver := DefaultPackageNameResolver; resolver != nil {
+	if resolver := GetDefaultPackageNameResolver(); resolver != nil {
 		return resolver(metadata)
 	}
 	return "", ErrPlatformNotSupport

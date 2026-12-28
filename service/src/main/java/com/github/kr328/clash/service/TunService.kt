@@ -172,15 +172,26 @@ class TunService : VpnService(), IClashEventObserver {
 
     private fun startTunIfNeeded() {
         val service = clash ?: return
-        val fd = fileDescriptor ?: return
         if (isTunStarted || stopRequested) return
 
+        if (fileDescriptor == null && !establishVpn()) {
+            Log.e("TunService.startTunIfNeeded: unable to establish VPN interface")
+            return
+        }
+        val fd = fileDescriptor ?: return
+
         try {
+            // ClashService.startTunDevice() calls detachFd(), transferring the
+            // raw descriptor to the native core. The PFD is therefore unusable
+            // afterwards and a fresh interface must be established on restart.
             service.startTunDevice(fd, VPN_MTU)
+            fileDescriptor = null
             isTunStarted = true
             setVpnRunning(this, true)
             Log.i("TunService.startTunIfNeeded: TUN started")
         } catch (e: Exception) {
+            fileDescriptor = null
+            isTunStarted = false
             setVpnRunning(this, false)
             Log.e("TunService.startTunIfNeeded: startTunDevice failed", e)
         }

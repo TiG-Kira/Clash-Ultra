@@ -76,6 +76,7 @@ var _ P.Tunnel = Tunnel
 var _ proxydialer.Tunnel = Tunnel
 
 func (t tunnel) HandleTCPConn(conn net.Conn, metadata *C.Metadata) {
+	defer recoverTunnelPanic("HandleTCPConn")
 	connCtx := icontext.NewConnContext(conn, metadata)
 	handleTCPConn(connCtx)
 }
@@ -95,6 +96,13 @@ func initUDP() {
 }
 
 func (t tunnel) HandleUDPPacket(packet C.UDPPacket, metadata *C.Metadata) {
+	defer func() {
+		if r := recover(); r != nil {
+			reportTunnelPanicValue("HandleUDPPacket", r)
+			packet.Drop()
+		}
+	}()
+
 	udpInit.Do(initUDP)
 
 	packetAdapter := C.NewPacketAdapter(packet, metadata)
@@ -412,18 +420,32 @@ func resolveMetadata(metadata *C.Metadata) (proxy C.Proxy, rule C.Rule, err erro
 // processUDP starts a loop to handle udp packet
 func processUDP(queue chan C.PacketAdapter) {
 	for conn := range queue {
-		handleUDPConn(conn)
+		func() {
+			defer recoverTunnelPanic("processUDP")
+			handleUDPConn(conn)
+		}()
 	}
 }
 
 func handleUDPConn(packet C.PacketAdapter) {
+	handedOff := false
+	defer func() {
+		if r := recover(); r != nil {
+			reportTunnelPanicValue("handleUDPConn", r)
+			if !handedOff {
+				packet.Drop()
+			}
+		}
+	}()
 	if !isHandle(packet.Metadata().Type) {
+		handedOff = true
 		packet.Drop()
 		return
 	}
 
 	metadata := packet.Metadata()
 	if !metadata.Valid() {
+		handedOff = true
 		packet.Drop()
 		log.Warnln("[Metadata] not valid: %#v", metadata)
 		return
@@ -431,6 +453,7 @@ func handleUDPConn(packet C.PacketAdapter) {
 	fixMetadata(metadata) // fix some metadata not set via metadata.SetRemoteAddr or metadata.SetRemoteAddress
 
 	if err := preHandleMetadata(metadata.Clone()); err != nil { // precheck without modify metadata
+		handedOff = true
 		packet.Drop()
 		log.Debugln("[Metadata PreHandle] error: %s", err)
 		return
@@ -486,6 +509,13 @@ func handleUDPConn(packet C.PacketAdapter) {
 		}
 
 		go func() {
+			defer func() {
+				if r := recover(); r != nil {
+					reportTunnelPanicValue("handleUDPConn.dial", r)
+					sender.Close()
+					natTable.Delete(key)
+				}
+			}()
 			pc, proxy, err := dial()
 			if err != nil {
 				sender.Close()
@@ -495,10 +525,12 @@ func handleUDPConn(packet C.PacketAdapter) {
 			sender.Process(pc, proxy)
 		}()
 	}
+	handedOff = true
 	sender.Send(packet) // nonblocking
 }
 
 func handleTCPConn(connCtx C.ConnContext) {
+	defer recoverTunnelPanic("handleTCPConn")
 	if !isHandle(connCtx.Metadata().Type) {
 		_ = connCtx.Conn().Close()
 		return
@@ -543,6 +575,7 @@ func handleTCPConn(connCtx C.ConnContext) {
 	if !conn.Peeked() {
 		peekMutex.Lock()
 		go func() {
+			defer recoverTunnelPanic("tcp.peek")
 			defer peekMutex.Unlock()
 			_ = conn.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
 			_, _ = conn.Peek(1)

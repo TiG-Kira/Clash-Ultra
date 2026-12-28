@@ -134,18 +134,14 @@ class Clash(
     }
 
     /**
-     * Returns true when the native thread and Go runtime are still responsive.
-     * Uses a side-effect-free call so the watchdog never steals queued results
-     * from the event pump.
+     * Returns true while the Go result pump is still making progress. The poll
+     * runs on the same GoThread that executes every native call, so its age is a
+     * direct heartbeat; do not enqueue a probe call from here, because a probe
+     * stuck behind slow native work adds more queue pressure and can turn a
+     * transient slowdown into a watchdog kill.
      */
-    fun isCoreResponsive(timeoutMs: Long = 3000L): Boolean {
-        return try {
-            GoBridge.call(timeoutMs) { Core.getTraffic(true) }
-            GoBridge.lastPollSuccessAgeNanos < 15_000_000_000L
-        } catch (e: Exception) {
-            Log.w("Core responsiveness check failed", e)
-            false
-        }
+    fun isCoreResponsive(): Boolean {
+        return GoBridge.lastPollSuccessAgeNanos < 15_000_000_000L
     }
 
     private fun sendActionChecked(method: String, data: String? = null, timeout: Long = 15000): String {

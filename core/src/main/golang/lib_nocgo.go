@@ -97,26 +97,26 @@ func (th *TunHandler) handleResolveProcess(source, target net.Addr) string {
 }
 
 func (th *TunHandler) initHook() {
-	dialer.DefaultSocketHook = func(network, address string, conn syscall.RawConn) error {
+	dialer.SetDefaultSocketHook(func(network, address string, conn syscall.RawConn) error {
 		if platform.ShouldBlockConnection() {
 			return errBlocked
 		}
 		return conn.Control(func(fd uintptr) {
 			tunHandler.handleProtect(int(fd))
 		})
-	}
-	process.DefaultPackageNameResolver = func(metadata *constant.Metadata) (string, error) {
+	})
+	process.SetDefaultPackageNameResolver(func(metadata *constant.Metadata) (string, error) {
 		src, dst := metadata.RawSrcAddr, metadata.RawDstAddr
 		if src == nil || dst == nil {
 			return "", process.ErrInvalidNetwork
 		}
 		return tunHandler.handleResolveProcess(src, dst), nil
-	}
+	})
 }
 
 func (th *TunHandler) removeHook() {
-	dialer.DefaultSocketHook = nil
-	process.DefaultPackageNameResolver = nil
+	dialer.SetDefaultSocketHook(nil)
+	process.SetDefaultPackageNameResolver(nil)
 }
 
 var (

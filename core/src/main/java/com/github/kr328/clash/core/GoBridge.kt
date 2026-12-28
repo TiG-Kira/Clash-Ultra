@@ -43,7 +43,7 @@ object GoBridge {
 
     fun <T> call(timeoutMs: Long = DEFAULT_CALL_TIMEOUT_MS, block: () -> T): T {
         val future = CompletableFuture<T>()
-        goHandler.post {
+        val task = Runnable {
             try {
                 future.complete(block())
             } catch (e: Throwable) {
@@ -52,10 +52,15 @@ object GoBridge {
                 future.completeExceptionally(e)
             }
         }
+        goHandler.post(task)
         return try {
             future.get(timeoutMs, TimeUnit.MILLISECONDS)
         } catch (e: TimeoutException) {
             future.cancel(true)
+            // Remove the queued task when it has not started yet. Otherwise
+            // every timed-out probe leaves work behind that keeps GoThread busy
+            // long after the caller gave up, starving the result poller.
+            goHandler.removeCallbacks(task)
             throw IOException("Timed out waiting for native core ($timeoutMs ms)", e)
         } catch (e: Exception) {
             throw e.cause ?: e

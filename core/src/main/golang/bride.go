@@ -101,11 +101,20 @@ func takeCString(s unsafe.Pointer) string {
 	return string(buf)
 }
 
+const maxPendingEvents = 1024
+
 func invokeResult(actionID string, data string) {
 	if actionID == "" {
 		return
 	}
 	resultsMutex.Lock()
+	// Events (logs/requests/delays) are best-effort. Under heavy traffic the
+	// poll loop can lag behind mihomo's log/request hooks; unbounded growth of
+	// this slice would bloat the :clash heap and stall the result pump.
+	if actionID == "_event" && len(pendingResults) >= maxPendingEvents {
+		resultsMutex.Unlock()
+		return
+	}
 	pendingResults = append(pendingResults, PendingResult{
 		ActionID: actionID,
 		Data:     data,
